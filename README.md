@@ -1,5 +1,20 @@
 # WIT-motion sensor module to Open Sound Control
 
+> **Statut du projet : abandonné**
+>
+> Le prototype WT901BLE/Nunchuck est abandonné pour les entrées D0-D3. Malgré le
+> déverrouillage des registres, la configuration numérique des quatre ports, le
+> polling des registres `0x41` à `0x44` et l'activation du flux continu par le
+> registre `0x02`, aucune modification des ports n'a été remontée par le firmware
+> Bluetooth du module. Les données d'accélération 3D et de température restent
+> disponibles.
+>
+> Le matériel suivant est prévu pour remplacer le WT901BLE/Nunchuck :
+> **Seeed Studio XIAO nRF52840 Sense**.
+>
+> Pour l'instant, le module matériel compatible conservé dans ce dépôt est le
+> **WT9011DCL**.
+
 ### Purpose and specifications
 Uses IMU sensors module from https://www.wit-motion.com/ahrs.html
 and send the attitude datas by Open Sound Control (OSC) protocol (UDP over Ethernet).
@@ -47,6 +62,18 @@ For Bluetooth LE 5.0 coms.
 This describes the device class.
 
 ## WTNUNCHUCK Project
+
+### État du projet
+Le prototype WTNUNCHUCK est arrêté. Le firmware du WT901BLE n'a remonté de façon
+fiable aucun état sur les entrées auxiliaires D0-D3, ni en interrogation des
+registres ni en sortie continue. Ce dépôt reste disponible comme implémentation
+historique et support de test du protocole, mais il ne constitue plus la cible
+matérielle pour le développement futur.
+
+La prochaine implémentation utilisera le Seeed Studio XIAO nRF52840 Sense,
+avec communication Bluetooth Low Energy et contrôle direct des boutons et
+potentiomètres du Nunchuck.
+
 I first use a WITMOTION WT9011DCL :
 https://witmotion-sensor.com/products/wt9011dcl-bluetooth5-0-compact-size-accelerometer-inclinometer-sensor
 As a wireless battery powered plug and play solution for 3D pointing device.
@@ -61,10 +88,18 @@ So, it becomes a 3D pointer device with additionnal joystick and triggers.
 Joystick and buttons are connected to D0..D3 expansion ports.
 ### Usage
 Run WIT2OSC-NUNCHUCK.py
-This use my MAC adress as default, you can change it or switch to the "scan" method.
+By default, the script discovers a WT sensor interactively and uses the standard
+WT9011DCL attitude model. The fixed MAC address can be selected with
+`--mode mac --mac "A0:B1:C2:D3:E4:F5"`. The historical Nunchuck model remains available
+with `--module nunchuck`.
 
-It will send OSC to local (127.0.0.1) IP as default, but you can specify another IP as argument in the command line.
-Port is 50061 by default.
+It sends OSC to local (127.0.0.1) IP and port 50061 by default.
+
+```powershell
+python WIT2OSC-NUNCHUCK.py --mode scan --module standard --ip 127.0.0.1 --port 50061
+python WIT2OSC-NUNCHUCK.py --mode mac --mac "A0:B1:C2:D3:E4:F5" --module standard
+python WIT2OSC-NUNCHUCK.py --mode mac --mac "38:1E:C7:E4:EA:BB" --module nunchuck --debug
+```
 
 ### Exemple of application
 The .noisette file for https://benjamin.kuperberg.fr/chataigne/en

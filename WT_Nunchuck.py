@@ -1,9 +1,6 @@
 # coding:UTF-8
-import threading
-import time
-import struct
-import bleak
 import asyncio
+import bleak
 
 
 # 设备实例 Device instance
@@ -19,11 +16,9 @@ class DeviceModel:
     isOpen = False
 
     # 临时数组 Temporary array
-    TempBytes = []
-
     # endregion
 
-    def __init__(self, deviceName, BLEDevice, callback_method):
+    def __init__(self, deviceName, BLEDevice, callback_method, debug=False):
         print("Initialize device model")
         # 设备名称（自定义） Device Name
         self.deviceName = deviceName
@@ -33,6 +28,9 @@ class DeviceModel:
         self.isOpen = False
         self.callback_method = callback_method
         self.deviceData = {}
+        self.TempBytes = bytearray()
+        self._send_task = None
+        self.debug = debug
 
     # region 获取设备数据 Obtain device data
     # 设置设备数据 Set device data
@@ -81,22 +79,16 @@ class DeviceModel:
                     if notify_characteristic:
                         break
 
-            if self.writer_characteristic:
-                # set aux ports mode (is it the right place for module init ? default should be already 0:analog input, others 1:digital in, 2:digital out hi, 3:digital out lo)
-                #print("Set register for D0..3 mode")
-                #self.writeReg(0x0E,0)
-                #self.writeReg(0x0F,0)
-                #self.writeReg(0x10,0)
-                #self.writeReg(0x11,0)
-                #time.sleep(1)
-                print("Reading D0..D3")
-                time.sleep(3)
-                asyncio.create_task(self.sendDataTh())
-
             if notify_characteristic:
                 print(f"Characteristic: {notify_characteristic}")
                 # 设置通知以接收数据 Set up notifications to receive data
                 await client.start_notify(notify_characteristic.uuid, self.onDataReceived)
+
+                if self.writer_characteristic:
+                    await self.configureAuxPorts()
+                    print("Reading D0..D3")
+                    await asyncio.sleep(0.2)
+                    self._send_task = asyncio.create_task(self.sendDataTh())
 
                 # 保持连接打开 Keep connected and open
                 try:
@@ -105,8 +97,23 @@ class DeviceModel:
                 except asyncio.CancelledError:
                     pass
                 finally:
-                    # 在退出时停止通知 Stop notification on exit
-                    await client.stop_notify(notify_characteristic.uuid)
+                    self.isOpen = False
+                    if self._send_task is not None:
+                        self._send_task.cancel()
+                        try:
+                            await self._send_task
+                        except asyncio.CancelledError:
+                            pass
+                    try:
+                        await client.stop_notify(notify_characteristic.uuid)
+                    except Exception as ex:
+                        print("Could not stop BLE notifications:", ex)
+                    if client.is_connected:
+                        try:
+                            await client.disconnect()
+                            print("BLE connection closed.")
+                        except Exception as ex:
+                            print("Could not close BLE connection:", ex)
             else:
                 print("No matching services or characteristic found")
 
@@ -118,25 +125,47 @@ class DeviceModel:
     async def sendDataTh(self):
         while self.isOpen:
             await self.readReg(0x40)
-            time.sleep(0.1)
+            await asyncio.sleep(0.1)
             await self.readReg(0x41)
-            time.sleep(0.1)
+            await asyncio.sleep(0.1)
+            await self.readReg(0x42)
+            await asyncio.sleep(0.1)
+            await self.readReg(0x43)
+            await asyncio.sleep(0.1)
+            await self.readReg(0x44)
+            await asyncio.sleep(0.1)
+
+    async def configureAuxPorts(self):
+        # WT901BLE firmware may not expose ADC values on D0-D3.
+        # Digital input is the safest mode for D0-D3 diagnostic and control.
+        await self.unlock()
+        await asyncio.sleep(0.1)
+        await self.sendData(self.get_writeBytes(0x0E, 0x01))
+        await asyncio.sleep(0.1)
+        await self.sendData(self.get_writeBytes(0x0F, 0x01))
+        await asyncio.sleep(0.1)
+        await self.sendData(self.get_writeBytes(0x10, 0x01))
+        await asyncio.sleep(0.1)
+        await self.sendData(self.get_writeBytes(0x11, 0x01))
+        await asyncio.sleep(0.1)
+        await self.save()
 
     # region 数据解析 data analysis
     # 串口数据处理  Serial port data processing
     def onDataReceived(self, sender, data):
-        tempdata = bytes.fromhex(data.hex())
-        for var in tempdata:
-            self.TempBytes.append(var)
-            if len(self.TempBytes) == 1 and self.TempBytes[0] != 0x55:
+        if self.debug:
+            print("BLE RX:", bytes(data).hex(" "))
+        self.TempBytes.extend(data)
+        while len(self.TempBytes) >= 20:
+            if self.TempBytes[0] != 0x55:
                 del self.TempBytes[0]
                 continue
-            if len(self.TempBytes) == 2 and (self.TempBytes[1] != 0x61 and self.TempBytes[1] != 0x71):
+            if self.TempBytes[1] not in (0x61, 0x71):
                 del self.TempBytes[0]
                 continue
-            if len(self.TempBytes) == 20:
-                self.processData(self.TempBytes)
-                self.TempBytes.clear()
+            frame = bytes(self.TempBytes[:20])
+            del self.TempBytes[:20]
+            self.processData(frame)
 
     # 数据解析 data analysis
     def processData(self, Bytes):
@@ -161,20 +190,19 @@ class DeviceModel:
             self.set("AngZ", round(AngZ, 3))
             self.callback_method(self)
         else:
-            # D0-3 aux ports
-            if Bytes[2] == 0x41:
-                portD0 = self.getSignInt16(Bytes[5] << 8 | Bytes[4]) / 1024
-                portD1 = self.getSignInt16(Bytes[7] << 8 | Bytes[6]) / 1024
-                portD2 = self.getSignInt16(Bytes[9] << 8 | Bytes[8]) / 1024
-                portD3 = self.getSignInt16(Bytes[11] << 8 | Bytes[10]) / 1024
-                self.set("D0", round(portD0, 5))
-                self.set("D1", round(portD1, 5))
-                self.set("D2", round(portD2, 5))
-                self.set("D3", round(portD3, 5))
+            # D0-D3 aux ports use separate 0x41-0x44 status registers.
+            if Bytes[2] in (0x41, 0x42, 0x43, 0x44):
+                port_value = self.getSignInt16(Bytes[5] << 8 | Bytes[4])
+                port_index = Bytes[2] - 0x41
+                port_name = f"D{port_index}"
+                port_value = 1 if port_value > 0 else 0
+                self.set(port_name, port_value)
+                self.callback_method(self)
             # Temperature readout
             elif Bytes[2] == 0x40:
                 temp = self.getSignInt16(Bytes[5] << 8 | Bytes[4]) / 100
                 self.set("Temp", round(temp, 1))
+                self.callback_method(self)
             else:
                 pass
 
@@ -190,8 +218,13 @@ class DeviceModel:
     # 发送串口数据 Sending serial port data
     async def sendData(self, data):
         try:
-            if self.client.is_connected and self.writer_characteristic is not None:
-                await self.client.write_gatt_char(self.writer_characteristic.uuid, bytes(data))
+            if self.client is None or not self.client.is_connected:
+                return
+            if self.writer_characteristic is not None:
+                await self.client.write_gatt_char(
+                    self.writer_characteristic.uuid,
+                    bytes(value for value in data if value is not None),
+                )
         except Exception as ex:
             print(ex)
 
@@ -203,15 +236,13 @@ class DeviceModel:
     # 写入寄存器 Write Register
     async def writeReg(self, regAddr, sValue):
         # 解锁 unlock
-        self.unlock()
-        # 延迟100ms Delay 100ms
-        time.sleep(0.1)
+        await self.unlock()
+        await asyncio.sleep(0.1)
         # 封装写入指令并向串口发送数据
         await self.sendData(self.get_writeBytes(regAddr, sValue))
-        # 延迟100ms Delay 100ms
-        time.sleep(0.1)
+        await asyncio.sleep(0.1)
         # 保存 save
-        self.save()
+        await self.save()
 
     # 读取指令封装 Read instruction encapsulation
     @staticmethod
@@ -238,11 +269,11 @@ class DeviceModel:
         return tempBytes
 
     # 解锁 unlock
-    def unlock(self):
+    async def unlock(self):
         cmd = self.get_writeBytes(0x69, 0xb588)
-        self.sendData(cmd)
+        await self.sendData(cmd)
 
     # 保存 save
-    def save(self):
+    async def save(self):
         cmd = self.get_writeBytes(0x00, 0x0000)
-        self.sendData(cmd)
+        await self.sendData(cmd)
