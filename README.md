@@ -1,18 +1,17 @@
 # WIT-motion sensor module to Open Sound Control
 
-> **Statut du projet : abandonné**
+> **Project status: discontinued**
 >
-> Le prototype WT901BLE/Nunchuck est abandonné pour les entrées D0-D3. Malgré le
-> déverrouillage des registres, la configuration numérique des quatre ports, le
-> polling des registres `0x41` à `0x44` et l'activation du flux continu par le
-> registre `0x02`, aucune modification des ports n'a été remontée par le firmware
-> Bluetooth du module. Les données d'accélération 3D et de température restent
-> disponibles.
+> The WT901BLE/Nunchuck prototype is discontinued for D0-D3 auxiliary inputs.
+> Despite unlocking the registers, configuring all four ports as digital inputs,
+> polling registers `0x41` through `0x44`, and enabling continuous port output
+> through register `0x02`, no auxiliary-port changes were reported by the module
+> firmware. 3D acceleration and temperature data remain available.
 >
-> Le matériel suivant est prévu pour remplacer le WT901BLE/Nunchuck :
+> The planned replacement for the WT901BLE/Nunchuck is:
 > **Seeed Studio XIAO nRF52840 Sense**.
 >
-> Pour l'instant, le module matériel compatible conservé dans ce dépôt est le
+> For now, the compatible hardware module retained in this repository is the
 > **WT9011DCL**.
 
 ### Purpose and specifications
@@ -63,16 +62,16 @@ This describes the device class.
 
 ## WTNUNCHUCK Project
 
-### État du projet
-Le prototype WTNUNCHUCK est arrêté. Le firmware du WT901BLE n'a remonté de façon
-fiable aucun état sur les entrées auxiliaires D0-D3, ni en interrogation des
-registres ni en sortie continue. Ce dépôt reste disponible comme implémentation
-historique et support de test du protocole, mais il ne constitue plus la cible
-matérielle pour le développement futur.
+### Project status
+The WTNUNCHUCK prototype is stopped. The WT901BLE firmware did not reliably
+report any state for the D0-D3 auxiliary inputs, either through register polling
+or continuous port output. This repository remains available as a historical
+implementation and protocol test, but it is no longer the target hardware for
+future development.
 
-La prochaine implémentation utilisera le Seeed Studio XIAO nRF52840 Sense,
-avec communication Bluetooth Low Energy et contrôle direct des boutons et
-potentiomètres du Nunchuck.
+The next implementation will use the Seeed Studio XIAO nRF52840 Sense, with
+Bluetooth Low Energy communication and direct control of the Nunchuck buttons
+and potentiometers.
 
 I first use a WITMOTION WT9011DCL :
 https://witmotion-sensor.com/products/wt9011dcl-bluetooth5-0-compact-size-accelerometer-inclinometer-sensor
